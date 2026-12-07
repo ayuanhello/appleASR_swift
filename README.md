@@ -1,7 +1,8 @@
-# zh_CN 离线听写 —— Swift/CoreML 复刻（macOS + iOS 模拟器）
+# Apple 离线听写 —— Swift/CoreML 复刻（zh_CN / en_US；macOS + iOS 模拟器）
 
-本目录是 Apple `com.apple.siri.asr.assistant.zh_CN` 离线听写管线（MobileAsset
-`EmbeddedAcousticRecognition` / Speech.framework 的 `localspeechrecognition`
+本目录是 Apple 离线听写管线（zh_CN `com.apple.siri.asr.assistant.zh_CN` /
+en_US `assistant.en_US`；MobileAsset `EmbeddedAcousticRecognition` /
+Speech.framework 的 `localspeechrecognition`
 XPC 服务）的 **原生 Swift 复刻**。目标是：在 macOS 上以 Swift + CoreML/BNNS
 **按构造复现**模拟器内部真实识别器的计算路径与输出，而非仅对齐最终文本。
 
@@ -11,7 +12,7 @@ XPC 服务）的 **原生 Swift 复刻**。目标是：在 macOS 上以 Swift + 
 
 ## 仓库与获取（Git LFS）
 
-本仓库自包含：代码在 `src/`、`tools/`，模型资源在 `models/`（仅 zh_CN），测试音频在
+本仓库自包含：代码在 `src/`、`tools/`，模型资源在 `models/`（zh_CN 与 en_US），测试音频在
 `data/`，oracle 轨迹在 `traces/`，根目录脚本直接使用这些相对路径。`models/` 下的模型
 文件**使用 Git LFS 管理**（规则见 `.gitattributes`），克隆时必须拉取 LFS 对象：
 
@@ -68,10 +69,12 @@ swift-zh-asr/
 ├── build.sh            # 构建脚本：编译 AppleASR / AppleASR-sim 及各探针
 ├── src/                # Swift/C 源码（复刻实现本体，见 §6 模块表）
 ├── tools/              # Swift 探针 + Python 校验/抓取脚本（见 §5.4）
-├── models/             # zh_CN 模型与资源（Git LFS 管理，见 §8）
-│   ├── EmbeddedSpeech-zh_CN/   # MobileAsset（含 graph/*.fst、AM、itn2 等）
-│   └── CoreML-zh_CN/           # 编译后的 CoreML/BNNS 图（AM、VAD、QNNLM 等）
-├── data/               # 测试音频 aishell1-suite200（200 条 wav + reference.tsv）
+├── models/             # 模型与资源（zh_CN + en_US，Git LFS 管理，见 §8）
+│   ├── EmbeddedSpeech-zh_CN/   # zh_CN MobileAsset（graph/*.fst、AM、itn2 等）
+│   ├── CoreML-zh_CN/           # zh_CN 编译 CoreML（AM/VAD/QNNLM 等）
+│   ├── EmbeddedSpeech-en_US/   # en_US MobileAsset（AM BNNS 图、G2P 等）
+│   └── CoreML-en_US/           # en_US 编译 CoreML（apple-vad 等）
+├── data/               # 测试音频：aishell1-suite200（zh）+ en-sample（en）
 ├── traces/             # 仅含 200 套件 oracle（simulator-oracle-200*.json）
 ├── bin/                # 构建产物（运行 ./build.sh 生成；已 gitignore）
 ├── README.md           # 本说明
@@ -146,6 +149,19 @@ CML="$PWD/models/CoreML-zh_CN/compiled"
 - 其它：`--beam/--lattice-beam/--lm-weight/--top-k/--max-active/--candidates/
   --max-frames/--compute-units/--compiled-models/--trailing-silence/
   --record-cap-multiplier/--phone-det-check/--phone-det-dump`。
+
+### 运行英文（en_US）
+
+英文走 **BNNS 声学后端**（en_US 的 CoreML 目录仅含 `apple-vad`，声学模型用资产内的
+BNNS 图；macOS 默认的 `--am coreml` 会因缺少 `apple-encoder.mlpackage` 而报错）。指定
+en_US 的资产/编译目录即可：
+
+```bash
+./bin/AppleASR data/en-sample/en1.wav --mode tlg --am bnns --json \
+  --asset-data models/EmbeddedSpeech-en_US/assistant.en_US/AssetData \
+  --coreml-models models/CoreML-en_US/compiled
+# => The quick brown fox jumps over the lazy dog
+```
 
 ## 5. 运行：模拟器内构建 / oracle / 200 门禁
 
@@ -237,19 +253,23 @@ xcrun simctl spawn booted "$PWD/bin/SimulatorOracle" "$D" --output "$D/out.json"
 以下路径均在本仓库内、随 `./build.sh` 与运行命令的相对路径直接生效（`tools/_paths.py`
 按包根解析）。`models/` 由 **Git LFS** 管理，克隆后需 `git lfs pull`。
 
-- 资产：`models/EmbeddedSpeech-zh_CN/assistant.zh_CN/AssetData/`
+- 资产（zh_CN）：`models/EmbeddedSpeech-zh_CN/assistant.zh_CN/AssetData/`
   （含 `graph/production/*.fst`、`AM-Conformer/`、itn2/tantor、punctuation 资源等）。
+- 资产（en_US）：`models/EmbeddedSpeech-en_US/assistant.en_US/AssetData/`
+  （含 AM BNNS 图、`G2P/`、`TP/` 等）。
 - CoreML 编译模型：`models/CoreML-zh_CN/compiled/`（`AM-Conformer.mlmodelc`、
-  `apple-vad`、`apple-context-encoder` 等）。
-- 测试音频：`data/aishell1-suite200/`（200 条 wav + `reference.tsv`）。
+  `apple-vad`、`apple-context-encoder` 等）与 `models/CoreML-en_US/compiled/`（`apple-vad`）。
+- 测试音频：`data/aishell1-suite200/`（zh，200 条 wav + `reference.tsv`）、
+  `data/en-sample/`（en，`en1`…`enlong1`）。
 - oracle 轨迹：`traces/simulator-oracle-200-punct.json`、`traces/simulator-oracle-200.json`
   （供 `tools/aishell_200_check.py` 门禁使用）。
 
-> 说明：本包仅包含 **zh_CN** 资源（`EmbeddedSpeech-en_US` / `CoreML-en_US` 未纳入）；
-> 如需跑英文样例，把对应目录放入 `models/` 即可。
+> 说明：本包同时包含 **zh_CN** 与 **en_US** 资源。英语须用 `--am bnns`（en_US 的 CoreML
+> 目录仅含 `apple-vad`，声学模型用资产内 BNNS 图），见 §4「运行英文」。`tools/en_sample_check.py`
+> 的 oracle 对比另依赖外部探针 `ios27-speech-probe`（可选；本地英文识别本身不依赖它）。
 >
 > 资产来源：Apple MobileAsset `com.apple.siri.asr.assistant.zh_CN`
-> （版本 `3100.4000.68.13.301455,0`），从 iOS 26.3 模拟器中提取，仅用于本复刻。
+> （版本 `3100.4000.68.13.301455,0`）与 `assistant.en_US`，从 iOS 26.3 模拟器中提取，仅用于本复刻。
 
 ## 9. 动态调试驱动的对齐与验证方法
 
