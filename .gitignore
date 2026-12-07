@@ -1,0 +1,15 @@
+# Build outputs (regenerate with ./build.sh)
+/bin/
+*.o
+*.dSYM/
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Editor / misc
+*.swp
+*~
