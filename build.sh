@@ -18,6 +18,9 @@
 set -euo pipefail
 
 package_root="$(cd "$(dirname "$0")" && pwd)"
+# Build outputs go here; create it since bin/ is gitignored and absent on a
+# fresh clone.
+mkdir -p "$package_root/bin"
 xcode_developer="/Applications/Xcode.app/Contents/Developer"
 
 if [[ ! -d "$xcode_developer" ]]; then
