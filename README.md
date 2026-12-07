@@ -1,10 +1,10 @@
-# Apple 离线听写 —— Swift/CoreML 复刻（zh_CN / en_US；macOS + iOS 模拟器）
+# Apple 离线听写 —— Swift/CoreML 复刻（zh_CN / en_US；macOS / iOS）
 
 本目录是 Apple 离线听写管线（zh_CN `com.apple.siri.asr.assistant.zh_CN` /
 en_US `assistant.en_US`；MobileAsset `EmbeddedAcousticRecognition` /
 Speech.framework 的 `localspeechrecognition`
 XPC 服务）的 **原生 Swift 复刻**。目标是：在 macOS 上以 Swift + CoreML/BNNS
-**按构造复现**模拟器内部真实识别器的计算路径与输出，而非仅对齐最终文本。
+**按构造复现** Apple 端离线识别器的计算路径与输出，而非仅对齐最终文本。
 
 > 逆向过程与逐项证据记录在 `NOTES.md`（100KB，按时间累积）。本 README 只做
 > 「说明」：结构、构建、运行、流水线阶段与代码的对应、验证与排错。
@@ -31,7 +31,7 @@ git lfs pull                       # 拉取模型（否则只有指针文件，�
 本 port 的每一处行为结论、每一张表/权重/常量，都是对**运行中的真实识别器**做
 **动态调试与运行时抓取**得到的成果——不是对二进制做静态推断，也不是靠试错调参：
 
-- **目标进程**：模拟器内的 `localspeechrecognition` XPC（Speech.framework），其内部
+- **目标进程**：系统中运行的 `localspeechrecognition` XPC（Speech.framework），其内部
   加载 `EmbeddedAcousticRecognition`（Kaldi/Quasar）、Espresso、CoreML。活跃解码器为
   `kaldi::quasar::OnlineLatticeBiglmFasterDecoder` +
   `LatticeBiglmFasterTraceBackDecoder`；活跃配置为 mini.json 的
@@ -50,7 +50,7 @@ git lfs pull                       # 拉取模型（否则只有指针文件，�
   `FSTArcProbe`/`ArcLabelScan`/`QNNScoreCheck`/`MILEvaluatorProbe`/`RealignTrace*`/
   `CompareTrace` 等），逐位比对以定位**首个偏离点**，再回代码修正——即用运行时真相
   驱动开发，而非猜测。
-- **oracle 生成**：`tools/SimulatorOracle.swift` 在模拟器内直接调用 Apple 的
+- **oracle 生成**：`tools/SimulatorOracle.swift` 直接调用 Apple 的
   `SpeechAnalyzer`/`DictationTranscriber`（真实 Apple Speech 栈）生成参考轨迹
   （`traces/simulator-oracle-200*.json`），作为端到端门禁。
 - **以抓取为准、按构造等价**：每个阶段都以「运行时抓取到的真实量」为唯一裁判，用
@@ -91,7 +91,7 @@ swift-zh-asr/
 - macOS（Apple Silicon），完整 **Xcode**（本机 `/Applications/Xcode.app`）。
   构建脚本会自行 `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`；
   若你的 Xcode 不在该路径，请改 `build.sh` 顶部的 `xcode_developer` 变量。
-- 模拟器侧目标为 iOS 26.3（runtime `23D8133`），需对应模拟器已安装。
+- iOS 侧目标为 iOS 26.3（runtime `23D8133`），需对应 iOS 运行环境已安装。
 - 模型/资源已随仓库提供（`models/`，Git LFS 管理）；克隆时用 `git lfs pull` 拉取，见开头「仓库与获取」。
 - 无需第三方 Swift Package（纯 `swiftc` 直编）。
 
@@ -111,8 +111,8 @@ cd zh-cn-offline-asr
 | 产物 | 用途 | 关键源 |
 |---|---|---|
 | `AppleASR` | **macOS 原生识别器**（CoreML 声学后端），主工具 | `src/*.swift`, `kaldi_fbank.*` |
-| `AppleASR-sim` | **模拟器 target 构建**，200 门禁使用（`--am bnns`） | 同 AppleASR，target `arm64-apple-ios26.2-simulator` |
-| `SimulatorOracle` | 在模拟器内调用**真实 Apple Speech** 生成 oracle | `tools/SimulatorOracle.swift` |
+| `AppleASR-sim` | **iOS target 构建**，200 门禁使用（`--am bnns`） | 同 AppleASR，target `arm64-apple-ios26.2-simulator` |
+| `SimulatorOracle` | 调用**真实 Apple Speech** 生成 oracle | `tools/SimulatorOracle.swift` |
 | `FSTProbe`/`FSTClosureProbe` | FST 解析/闭包探针 | `AppleFST` + `tools/FST*Probe.swift` |
 | `QNNLMProbe`/`BNNSQNNProbe` | QNN LM 打分/上下文探针 | `AppleQNNLM`/`BNNSQNN` |
 | `TLGSymbolProbe`/`MILEvaluatorProbe`/`ArcDump`/`CompareTrace` 等 | 各阶段逐位对照探针 | 见 `build.sh` |
@@ -163,11 +163,11 @@ en_US 的资产/编译目录即可：
 # => The quick brown fox jumps over the lazy dog
 ```
 
-## 5. 运行：模拟器内构建 / oracle / 200 门禁
+## 5. 运行：iOS 目标构建 / oracle / 200 门禁
 
-以下命令都需要 `DEVELOPER_DIR`，并需先启动/boot 一台模拟器设备。
+以下命令都需要 `DEVELOPER_DIR`，并需先启动/boot 一台 iOS 设备（`simctl`）。
 
-### 5.1 启动模拟器
+### 5.1 启动 iOS 运行环境
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 xcrun simctl list devices available            # 选择一台 iPhone 17 Pro(iOS 26.3)
@@ -175,7 +175,7 @@ xcrun simctl boot <UDID>
 xcrun simctl bootstatus <UDID> -b              # 等待 boot 完成
 ```
 
-### 5.2 本地 Swift 复刻的模拟器内构建（AppleASR-sim）
+### 5.2 iOS 目标构建（AppleASR-sim）
 `simctl spawn` 要求使用**绝对路径**：
 ```bash
 ASR="$PWD"
@@ -205,12 +205,12 @@ xcrun simctl spawn booted "$PWD/bin/SimulatorOracle" "$D" --output "$D/out.json"
 ### 5.4 200 套件门禁与检查脚本
 - `python3 tools/aishell_200_check.py`：用 `AppleASR-sim`（`--mode tlg --json --am bnns`）
   跑 200 条，与 `traces/simulator-oracle-200-punct.json` / `-200.json` 对照，
-  结果写 `eval/*.jsonl`。这是「本地 Swift 复刻 vs 模拟器」的认证门禁。
+  结果写 `eval/*.jsonl`。这是「本地 Swift 复刻 vs 参考 oracle」的认证门禁。
 - 其它检查：`stage_gate.py`、`thchs30_check.py`、`en_sample_check.py`、`gap5_check.py`、
   `gap6_check.py`、`realign_check.py`、`rawlat_check.py`、`lmwindow_check.py`、
   `QNNScoreCheck.swift` 等（用于分阶段逐位核对）。
 - 抓取/对照工具：`CutoffTrace.py`、`GapTrace.py`、`RescoreTrace.py`、`RealignTrace*.py`、
-  `FirstPassDump.py`、`compare*` 系列等（配合 `sim_decoder_trace.sh` + lldb 抓模拟器内部状态）。
+  `FirstPassDump.py`、`compare*` 系列等（配合 `sim_decoder_trace.sh` + lldb 抓运行时内部状态）。
 
 ## 6. 识别流水线与代码映射
 
@@ -269,7 +269,7 @@ xcrun simctl spawn booted "$PWD/bin/SimulatorOracle" "$D" --output "$D/out.json"
 > 的 oracle 对比另依赖外部探针 `ios27-speech-probe`（可选；本地英文识别本身不依赖它）。
 >
 > 资产来源：Apple MobileAsset `com.apple.siri.asr.assistant.zh_CN`
-> （版本 `3100.4000.68.13.301455,0`）与 `assistant.en_US`，从 iOS 26.3 模拟器中提取，仅用于本复刻。
+> （版本 `3100.4000.68.13.301455,0`）与 `assistant.en_US`，从 iOS 26.3 运行环境中提取，仅用于本复刻。
 
 ## 9. 动态调试驱动的对齐与验证方法
 
@@ -279,19 +279,19 @@ xcrun simctl spawn booted "$PWD/bin/SimulatorOracle" "$D" --output "$D/out.json"
    与 oracle 逐条比 `hypothesis`，产物在 `eval/*.jsonl`。
 2. **阶段对齐**：用 `--json` 的 `phase_timing`/`tlg_candidates`/`realign_diagnostics`
    与探针（`FSTProbe`/`QNNLMProbe`/`MILEvaluatorProbe`/`CompareTrace`）逐位比较中间量。
-3. **模拟器内部抓取**：`tools/sim_decoder_trace.sh` + `SimulatorDecoderTrace.py`
+3. **运行时内部抓取**：`tools/sim_decoder_trace.sh` + `SimulatorDecoderTrace.py`
    （lldb checkpoint），或 `SimulatorOracle` 生成干净参考。
 4. **golden 回归**：`golden/` 下保存特征/logits 基线用于快速回归。
 
 ## 10. 已知差异与注意事项
 
-- **声学后端敏感性**：`--am coreml`（macOS 默认）与 `--am bnns`（模拟器内/门禁用）
+- **声学后端敏感性**：`--am coreml`（macOS 默认）与 `--am bnns`（iOS 目标/门禁用）
   在极少数难样本上可能给出不同最终文本（例如 `aishell_0012` 这类同音混淆句，
-  CoreML 构建与真实模拟器一致，而 `--am bnns` 构建可能不同）。此类分歧应以
-  模拟器 oracle 轨迹为准，并用 §9 的探针定位到具体阶段。
+  CoreML 构建与参考 oracle 一致，而 `--am bnns` 构建可能不同）。此类分歧应以
+  oracle 轨迹为准，并用 §9 的探针定位到具体阶段。
 - SimulatorOracle 需音频路由（`open -a Simulator`）；`AppleASR-sim` 不需要。
 - 默认参数与对齐参数不同：不加 `--mode tlg` 时走 `ctc` 快速路径，文本会不同；
-  与门禁/模拟器对照时务必带 `--mode tlg --am bnns`。
+  与门禁/参考 oracle 对照时务必带 `--mode tlg --am bnns`。
 
 ## 11. 排错
 
@@ -301,5 +301,5 @@ xcrun simctl spawn booted "$PWD/bin/SimulatorOracle" "$D" --output "$D/out.json"
 | SimulatorOracle `no compatible audio format` | 未打开 Simulator.app（无音频路由）；先 `open -a Simulator` |
 | `simctl spawn` 找不到二进制 | 用绝对路径传二进制 |
 | Oracle 处理了 0 条 | `reference.tsv` 缺表头（解析会 `dropFirst`）；补上 `utt\twav\tspk\ttext` 表头行 |
-| 文本与模拟器不一致 | 确认 `--mode tlg --am bnns`；再按 §9 逐阶段定位（可能是后端数值差异） |
+| 文本与 oracle 不一致 | 确认 `--mode tlg --am bnns`；再按 §9 逐阶段定位（可能是后端数值差异） |
 | 找不到模型 | 默认 `models/` 相对二进制位置解析；可用 `--asset-data/--coreml-models` 显式指定 |
